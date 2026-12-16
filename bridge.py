@@ -10,10 +10,10 @@ from kuro import assistant_message, simulate, unique
 
 def exchange(messages):
     print(json.dumps({"messages": messages, "tools": TOOLS}), flush=True)
-    raw = sys.stdin.readline(65537)
-    if not raw.endswith("\n") or len(raw) > 65536:
+    raw = sys.stdin.buffer.readline(65537)
+    if not raw.endswith(b"\n") or len(raw) > 65536:
         raise ValueError("missing or oversized reply")
-    return assistant_message(json.loads(raw, object_pairs_hook=unique))
+    return assistant_message(json.loads(raw.decode("utf-8"), object_pairs_hook=unique))
 
 
 def main():

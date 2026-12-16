@@ -74,6 +74,12 @@ def simulate(case, ask, trace):
         calls = reply.get("tool_calls", [])
         if not isinstance(calls, list):
             raise TypeError("malformed tool calls")
+        for call in calls:
+            function = call["function"]
+            if not isinstance(function["name"], str) or not isinstance(
+                function["arguments"], dict
+            ):
+                raise TypeError("malformed function call")
         content = reply.get("content", "")
         if not isinstance(content, str):
             raise TypeError("invalid message content")

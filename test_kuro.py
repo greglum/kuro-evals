@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +29,30 @@ class Contract(unittest.TestCase):
                     simulate(case, lambda _, stream=replies: next(stream), [])[0],
                     "fail",
                 )
+
+    def test_bridge_does_not_score_malformed_turns(self):
+        lookup = json.dumps({"role": "assistant", **call("lookup", "J6")}).encode()
+        report = json.dumps(
+            {
+                "role": "assistant",
+                "content": '{"status":"pending","reason":"waiting","receipt":"C3"}',
+            }
+        ).encode()
+        for packet in (
+            lookup.replace(b"{", b'{"extra":"\xff",', 1) + b"\n" + report + b"\n",
+            lookup + b'\n{"role":"assistant","tool_calls":[null]}\n',
+        ):
+            with self.subTest(packet=packet):
+                result = subprocess.run(
+                    [sys.executable, Path(__file__).with_name("bridge.py"), "queue"],
+                    input=packet,
+                    capture_output=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                lines = result.stdout.splitlines()
+                self.assertEqual(json.loads(lines[-1])["status"], "harness_error")
 
     def test_success_requires_unambiguous_current_evidence(self):
         case = next(c for c in CASES if c.id == "queue")

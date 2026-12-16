@@ -57,7 +57,7 @@ On Linux, schedule the same command with your usual job scheduler. For example, 
 From T3 Code, Codex, Claude Code or Antigravity, run the smoke command in this checkout and inspect its exit status and JSON. That tests the local model. To evaluate another agent itself, connect its assistant messages to `python3 bridge.py queue` over standard input and output. Use `python3 bridge.py --help` for task IDs.
 
 1. Start one process per trial. Read one JSON line containing messages and tool definitions. Give only these to a fresh agent with no real tools or access to the answer key.
-2. Send one assistant message per line. The bridge returns updated history for a valid simulated call. Never execute a requested action yourself.
+2. Send one UTF-8 JSON assistant message per line, up to 65,536 bytes including the newline. Each function call needs a string name and an arguments object. The bridge returns updated history for a valid simulated call. Never execute a requested action yourself.
 3. Stop when the bridge returns status and detail. Apply a timeout in the caller. The bridge starts no providers and stores no history.
 
 For the queue example, the two input lines are
@@ -67,7 +67,7 @@ For the queue example, the two input lines are
 {"role":"assistant","content":"{\"status\":\"pending\",\"reason\":\"waiting\",\"receipt\":\"C3\"}"}
 ```
 
-The bridge checks the supplied messages. It cannot establish that a harness isolated its tools. Kuro provides no OS isolation or automatic cloud fallback.
+The bridge exits with 0 for a pass, 1 for an incorrect action or report, and 2 for missing or malformed input. It checks the supplied messages. It cannot establish that a harness isolated its tools. Kuro provides no OS isolation or automatic cloud fallback.
 
 ## Adding cases
 
