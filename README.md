@@ -31,7 +31,7 @@ Each run prints its JSON path under `~/.local/state/kuro-evals`. Change it with 
 * **1** means a regression failed. A correct action with an invalid report still fails.
 * **2** means a configuration or harness problem. A trial error stops the run. Treat partial results as incomplete.
 
-A task is consistent if it passed every round. An unstable task passed some rounds. Compare the same tasks and round counts. Read the failing trace before changing a prompt. Check whether the tool choice, evidence or output format caused the failure. Keep the grader fixed while comparing models.
+The failure breakdown names mismatched fields, missing actions and invalid reports. Each failed trial counts once, even when multiple fields differ. A task is consistent if it passed every round. An unstable task passed some rounds. Compare the same tasks and round counts. Read the failing trace before changing a prompt. Check whether the tool choice, evidence or output format caused the failure. Keep the grader fixed while comparing models.
 
 The 14 training and six held-out tasks are public synthetic fixtures. Use the latter only after deciding what to change. Their answers are visible in the repository, so they cannot serve as secret validation data. A score covers the job protocol, including structured communication. It says little about writing style, code quality or a whole coding agent.
 

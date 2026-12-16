@@ -146,7 +146,27 @@ def trial(case, model, round_number):
     }
 
 
+def failure_reason(row, case):
+    if row["detail"] != "wrong report":
+        return row["detail"]
+    report = json.loads(row["trace"][-1]["content"], object_pairs_hook=unique)
+    expected = case.expected
+    if not isinstance(report, dict) or report.keys() != expected.keys():
+        return "wrong report shape"
+    return "wrong " + " + ".join(
+        key for key in expected if report[key] != expected[key]
+    )
+
+
 def summary(rows):
+    cases = {case.id: case for case in CASES}
+    failures = Counter(
+        failure_reason(row, cases[row["task_id"]])
+        for row in rows
+        if row["status"] == "fail"
+    )
+    for reason, count in failures.most_common():
+        print(f"{count} failed: {reason}")
     for lane, cap in sorted({(r["lane"], r["capability"]) for r in rows}):
         group = [r for r in rows if (r["lane"], r["capability"]) == (lane, cap)]
         counts = Counter(r["status"] for r in group)
