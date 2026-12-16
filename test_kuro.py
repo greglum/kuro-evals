@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from cases import CASES
-from kuro import main, simulate, trial
+from kuro import failure_reason, main, simulate, trial
 from replay import replay
 
 
@@ -19,16 +19,20 @@ def call(name, job):
 class Contract(unittest.TestCase):
     def test_wrong_job_and_unsolicited_write_stop_before_tool_result(self):
         case = next(c for c in CASES if c.id == "read-only")
-        for turns in [
-            [call("lookup", "K2")],
-            [call("lookup", "K1"), call("restart", "K1")],
-            [{"content": json.dumps(case.expected)}],
+        for turns, reason in [
+            ([call("lookup", "K2")], "wrong tool or arguments"),
+            ([call("lookup", "K1"), call("restart", "K1")], "invalid restart request"),
+            ([{"content": json.dumps(case.expected)}], "missing lookup"),
         ]:
             with self.subTest(turns=turns):
                 replies = iter(turns)
+                trace = []
+                status, detail = simulate(
+                    case, lambda _, stream=replies: next(stream), trace
+                )
+                self.assertEqual(status, "fail")
                 self.assertEqual(
-                    simulate(case, lambda _, stream=replies: next(stream), [])[0],
-                    "fail",
+                    failure_reason({"detail": detail, "trace": trace}, case), reason
                 )
 
     def test_bridge_does_not_score_malformed_turns(self):

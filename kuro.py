@@ -198,6 +198,10 @@ def trial(case, model, round_number):
 
 
 def failure_reason(row, case):
+    if row["detail"] in ("unexpected call", "wrong tool or arguments") and any(
+        call["function"]["name"] == "restart" for call in row["trace"][-1]["calls"]
+    ):
+        return "invalid restart request"
     if row["detail"] == "missing tool":
         # The final answer occupies the turn where the next call was due.
         name, _, _ = case.steps[len(row["trace"]) - 1]
