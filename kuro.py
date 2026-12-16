@@ -162,6 +162,7 @@ def trial(case, model, round_number):
         TypeError,
         AttributeError,
         IndexError,
+        RecursionError,
     ) as exc:
         status, detail = "harness_error", f"{type(exc).__name__}: {exc}"
     return {
@@ -285,16 +286,17 @@ def main():
     # An interrupted run is already ungradable. Preserve its trace if Ollama went offline.
     if rows[-1]["status"] != "harness_error" and local_model(args.model) != digest:
         raise ValueError("model changed during run, discard these results")
+    receipt = json.dumps(rows)
     with open(
         path, "x", opener=lambda name, flags: os.open(name, flags, 0o600)
     ) as stream:
-        json.dump(rows, stream, indent=2)
+        stream.write(receipt)
     return summary(rows)
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         print(f"Kuro unavailable: {exc}", file=sys.stderr)
         sys.exit(2)

@@ -40,6 +40,7 @@ class Contract(unittest.TestCase):
             }
         ).encode()
         for packet in (
+            b"[" * 1100 + b"]" * 1100 + b"\n",
             lookup.replace(b"{", b'{"extra":"\xff",', 1) + b"\n" + report + b"\n",
             lookup + b'\n{"role":"assistant","tool_calls":[null]}\n',
         ):

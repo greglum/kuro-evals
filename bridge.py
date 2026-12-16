@@ -23,7 +23,7 @@ def main():
     case = next(c for c in CASES if c.id == task)
     try:
         status, reason = simulate(case, exchange, [])
-    except (ValueError, TypeError, IndexError, KeyError, AttributeError):
+    except (ValueError, TypeError, KeyError, RecursionError):
         status, reason = "harness_error", "invalid assistant envelope or closed input"
     print(json.dumps({"status": status, "detail": reason}), flush=True)
     return {"pass": 0, "fail": 1, "harness_error": 2}[status]

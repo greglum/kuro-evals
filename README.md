@@ -75,4 +75,4 @@ Add a Case in [cases.py](cases.py). Provide a unique ID, capability, synthetic r
 
 ## Rechecking saved results
 
-Run `python3 replay.py PATH_TO_RUN.json` to recompute outcomes without Ollama. This checks the current fixture hash, case coverage, round counts and agreement between each saved conversation and its score. Exit 2 means the receipt could not be verified. Use the same exit codes as the live run for verified results. A consistent file can still be fabricated. Replay cannot authenticate its origin or verify reported timing and token usage.
+Use `python3 -m json.tool PATH_TO_RUN.json` to read a compact receipt with indentation. Run `python3 replay.py PATH_TO_RUN.json` to recompute outcomes without Ollama. This checks the current fixture hash, case coverage, round counts and agreement between each saved conversation and its score. Exit 2 means the receipt could not be verified. Use the same exit codes as the live run for verified results. A consistent file can still be fabricated. Replay cannot authenticate its origin or verify reported timing and token usage.
