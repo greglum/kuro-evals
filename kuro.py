@@ -198,6 +198,10 @@ def trial(case, model, round_number):
 
 
 def failure_reason(row, case):
+    if row["detail"] == "missing tool":
+        # The final answer occupies the turn where the next call was due.
+        name, _, _ = case.steps[len(row["trace"]) - 1]
+        return f"missing {name}"
     if row["detail"] != "wrong report":
         return row["detail"]
     report = parse_json(row["trace"][-1]["content"])

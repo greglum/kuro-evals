@@ -181,5 +181,6 @@ class Contract(unittest.TestCase):
         rows[1]["trace"][-1]["content"] = "not JSON"
         rows[1].update(status="fail", detail="invalid report")
         self.assertEqual(replay(rows), 1)
+        _print.assert_any_call("1 failed: missing lookup")
         _print.assert_any_call("Correct action sequences: 2/3")
         _print.assert_any_call("Correct reports after those actions: 1/2")
