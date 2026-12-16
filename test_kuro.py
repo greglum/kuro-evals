@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from cases import CASES
-from kuro import local_model, main, simulate, trial
+from kuro import main, simulate, trial
 from replay import replay
 
 
@@ -104,19 +104,21 @@ class Contract(unittest.TestCase):
             replay(rows)
 
     @patch("kuro.api")
-    def test_remote_alias_is_rejected(self, api):
-        api.return_value = {
-            "models": [
-                {
-                    "name": "alias",
-                    "remote_host": "example.invalid",
-                    "size": 10,
-                    "digest": "abc",
-                }
-            ]
-        }
-        with self.assertRaises(ValueError):
-            local_model("alias")
+    def test_doctor_requires_local_weights_and_replayable_metadata(self, api):
+        model = {"name": "alias", "size": 10, "digest": "abc"}
+        for change, version in [
+            ({"remote_host": "example.invalid"}, "offline"),
+            ({"digest": 123}, "offline"),
+            ({"size": -1}, "offline"),
+            ({}, " "),
+        ]:
+            api.side_effect = [{"models": [model | change]}, {"version": version}]
+            with (
+                self.subTest(change=change, version=version),
+                patch("sys.argv", ["kuro.py", "doctor", "--model", "alias"]),
+                self.assertRaises(ValueError),
+            ):
+                main()
 
     @patch("builtins.print")
     @patch("kuro.local_model", return_value="local")

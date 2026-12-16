@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from cases import CASES
-from kuro import simulate, summary, unique
+from kuro import required_text, simulate, summary, unique
 
 
 def replay(rows):
@@ -39,8 +39,7 @@ def replay(rows):
     }
     remaining = {(task, n) for task in cases for n in range(1, rounds + 1)}
     for field in ("runner", "started", "model", "digest", "ollama"):
-        if not isinstance(first[field], str) or not first[field].strip():
-            raise ValueError(f"missing {field}")
+        required_text(first, field)
     seen = set()
     for row in rows:
         for field in (
@@ -57,8 +56,7 @@ def replay(rows):
                 raise ValueError("mixed runs")
         if type(row["round"]) is not int or type(row["planned_rounds"]) is not int:
             raise ValueError("round numbers must be integers")
-        if not isinstance(row["trial_id"], str) or not row["trial_id"].strip():
-            raise ValueError("missing trial ID")
+        required_text(row, "trial_id")
         if type(row["tokens"]) is not int or row["tokens"] < 0:
             raise ValueError("invalid token count")
         latency = row["latency_s"]

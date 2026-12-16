@@ -30,25 +30,38 @@ def api(path, payload=None):
         response = conn.getresponse()
         if response.status != 200:
             raise OSError(f"{path} returned HTTP {response.status}")
-        return json.load(response, object_pairs_hook=unique)
+        data = json.load(response, object_pairs_hook=unique)
+        if not isinstance(data, dict):
+            raise TypeError(f"expected an object from {path}")
+        return data
     except http.client.HTTPException as exc:
         raise OSError(str(exc)) from exc
     finally:
         conn.close()
 
 
+def required_text(record, field):
+    value = record.get(field) if isinstance(record, dict) else None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"missing or invalid {field}")
+    return value
+
+
 def local_model(model):
-    for item in api("tags")["models"]:
-        if item["name"] == model:
+    models = api("tags")["models"]
+    if not isinstance(models, list):
+        raise TypeError("invalid model list")
+    for item in models:
+        if required_text(item, "name") == model:
             if (
                 "cloud" in model.lower()
                 or item.get("remote_model")
                 or item.get("remote_host")
-                or not item.get("size")
-                or not item.get("digest")
+                or type(item.get("size")) is not int
+                or item["size"] <= 0
             ):
                 raise ValueError("Choose a local model with weights on disk")
-            return item["digest"]
+            return required_text(item, "digest")
     raise ValueError(
         f"Model not installed: {model}. Choose a tool model from ollama list."
     )
@@ -233,7 +246,7 @@ def main():
         parser.error("smoke probes are training tasks")
     digest = local_model(args.model)
     runner = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    version = api("version")["version"]
+    version = required_text(api("version"), "version")
     suite = hashlib.sha256(
         Path(__file__).with_name("cases.py").read_bytes()
     ).hexdigest()
@@ -279,6 +292,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"Kuro unavailable: {exc}", file=sys.stderr)
         sys.exit(2)
