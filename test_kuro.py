@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -98,7 +99,10 @@ class Contract(unittest.TestCase):
             patch("sys.argv", ["kuro.py", "run", "--out", out]),
         ):
             self.assertEqual(main(), 2)
-            rows = json.loads(next(Path(out).glob("*.json")).read_text())
+            receipt = next(Path(out).glob("*.json"))
+            if os.name == "posix":
+                self.assertEqual(receipt.stat().st_mode & 0o077, 0)
+            rows = json.loads(receipt.read_text())
         self.assertEqual([row["status"] for row in rows], ["harness_error"])
         with self.assertRaises(ValueError):
             replay(rows)

@@ -25,7 +25,7 @@ Doctor checks the local inventory and reports the model digest. Smoke exercises 
 
 ## Reading results
 
-Each run prints its JSON path under `~/.local/state/kuro-evals`. Change it with `--out DIRECTORY`. The file includes calls, final messages, per-trial wall time, reported prompt plus output tokens, scope, model digest and source hashes. Keep results outside the checkout. The runner starts with fresh message history for every trial. Ollama may reuse loaded weights and prompt caches.
+Each run prints its JSON path under `~/.local/state/kuro-evals`. Change it with `--out DIRECTORY`. The file includes calls, final messages, per-trial wall time, reported prompt plus output tokens, scope, model digest and source hashes. Keep results outside the checkout. On macOS and Linux, new receipts allow access only to the owner. Existing files and directory permissions stay unchanged. The runner starts with fresh message history for every trial. Ollama may reuse loaded weights and prompt caches.
 
 * **0** means every regression trial passed. Inspect capability misses separately.
 * **1** means a regression failed. A correct action with an invalid report still fails.

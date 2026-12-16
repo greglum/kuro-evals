@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import statistics
 import sys
 import time
@@ -284,7 +285,9 @@ def main():
     # An interrupted run is already ungradable. Preserve its trace if Ollama went offline.
     if rows[-1]["status"] != "harness_error" and local_model(args.model) != digest:
         raise ValueError("model changed during run, discard these results")
-    with path.open("x") as stream:
+    with open(
+        path, "x", opener=lambda name, flags: os.open(name, flags, 0o600)
+    ) as stream:
         json.dump(rows, stream, indent=2)
     return summary(rows)
 
