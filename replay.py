@@ -115,6 +115,7 @@ if __name__ == "__main__":
         AttributeError,
         StopIteration,
         OverflowError,
+        RecursionError,
     ) as exc:
         print(f"Cannot verify run: {type(exc).__name__} {exc}", file=sys.stderr)
         sys.exit(2)
