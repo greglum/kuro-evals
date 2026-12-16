@@ -72,3 +72,7 @@ The bridge checks the supplied messages. It cannot establish that a harness isol
 ## Adding cases
 
 Add a Case in [cases.py](cases.py). Provide a unique ID, capability, synthetic request, ordered tuples of tool name, job and simulated response, then the expected three-field report. Start new challenges in the capability lane. Include a close counterexample when the same action should be refused. Keep transcripts, real identifiers, customer data and local paths out of fixtures, issues and reviews.
+
+## Rechecking saved results
+
+Run `python3 replay.py PATH_TO_RUN.json` to recompute outcomes without Ollama. This checks the current fixture hash, case coverage, round counts and agreement between each saved conversation and its score. Exit 2 means the receipt could not be verified. Use the same exit codes as the live run for verified results. A consistent file can still be fabricated. Replay cannot authenticate its origin or verify reported timing and token usage.
