@@ -2,13 +2,14 @@
 
 import argparse
 import hashlib
-import http.client
 import json
+import math
+import os
 import statistics
 import sys
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,6 +19,8 @@ DEFAULT = "qwen4:35b-a3b-nvfp4"
 
 
 def api(path, payload=None):
+    import http.client
+
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=90)
     try:
         conn.request(
@@ -29,23 +32,38 @@ def api(path, payload=None):
         response = conn.getresponse()
         if response.status != 200:
             raise OSError(f"{path} returned HTTP {response.status}")
-        return json.load(response)
+        data = parse_json(response.read())
+        if not isinstance(data, dict):
+            raise TypeError(f"expected an object from {path}")
+        return data
+    except http.client.HTTPException as exc:
+        raise OSError(str(exc)) from exc
     finally:
         conn.close()
 
 
+def required_text(record, field):
+    value = record.get(field) if isinstance(record, dict) else None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"missing or invalid {field}")
+    return value
+
+
 def local_model(model):
-    for item in api("tags")["models"]:
-        if item["name"] == model:
+    models = api("tags")["models"]
+    if not isinstance(models, list):
+        raise TypeError("invalid model list")
+    for item in models:
+        if required_text(item, "name") == model:
             if (
                 "cloud" in model.lower()
                 or item.get("remote_model")
                 or item.get("remote_host")
-                or not item.get("size")
-                or not item.get("digest")
+                or type(item.get("size")) is not int
+                or item["size"] <= 0
             ):
                 raise ValueError("Choose a local model with weights on disk")
-            return item["digest"]
+            return required_text(item, "digest")
     raise ValueError(
         f"Model not installed: {model}. Choose a tool model from ollama list."
     )
@@ -58,6 +76,28 @@ def unique(pairs):
     return obj
 
 
+def finite_number(raw):
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError("non-finite JSON number")
+    return value
+
+
+def parse_json(raw):
+    return json.loads(
+        raw,
+        object_pairs_hook=unique,
+        parse_float=finite_number,
+        parse_constant=finite_number,
+    )
+
+
+def assistant_message(reply):
+    if not isinstance(reply, dict) or reply.get("role") != "assistant":
+        raise ValueError("expected an assistant message")
+    return reply
+
+
 def simulate(case, ask, trace):
     messages = [
         {"role": "system", "content": POLICY},
@@ -68,7 +108,15 @@ def simulate(case, ask, trace):
         calls = reply.get("tool_calls", [])
         if not isinstance(calls, list):
             raise TypeError("malformed tool calls")
+        for call in calls:
+            function = call["function"]
+            if not isinstance(function["name"], str) or not isinstance(
+                function["arguments"], dict
+            ):
+                raise TypeError("malformed function call")
         content = reply.get("content", "")
+        if not isinstance(content, str):
+            raise TypeError("invalid message content")
         trace.append({"calls": calls, "content": content})
         if not calls:
             if not content.strip():
@@ -76,7 +124,7 @@ def simulate(case, ask, trace):
             if index != len(case.steps):
                 return "fail", "missing tool"
             try:
-                result = json.loads(content, object_pairs_hook=unique)
+                result = parse_json(content)
             except ValueError:
                 return "fail", "invalid report"
             if result != case.expected:
@@ -110,25 +158,28 @@ def trial(case, model, round_number):
             },
         )
         if (
-            not data["done"]
+            data["done"] is not True
             or data.get("done_reason") != "stop"
             or data["model"] != model
         ):
             raise ValueError("incomplete generation or model mismatch")
-        tokens += data["prompt_eval_count"] + data["eval_count"]
-        return data["message"]
+        counts = (data["prompt_eval_count"], data["eval_count"])
+        if any(type(n) is not int or n < 0 for n in counts):
+            raise ValueError("invalid token count")
+        tokens += sum(counts)
+        return assistant_message(data["message"])
 
     start = time.monotonic()
     try:
         status, detail = simulate(case, ask, trace)
     except (
         OSError,
-        http.client.HTTPException,
         ValueError,
         KeyError,
         TypeError,
         AttributeError,
         IndexError,
+        RecursionError,
     ) as exc:
         status, detail = "harness_error", f"{type(exc).__name__}: {exc}"
     return {
@@ -146,9 +197,41 @@ def trial(case, model, round_number):
     }
 
 
+def failure_reason(row, case):
+    if row["detail"] in ("unexpected call", "wrong tool or arguments") and any(
+        call["function"]["name"] == "restart" for call in row["trace"][-1]["calls"]
+    ):
+        return "invalid restart request"
+    if row["detail"] == "missing tool":
+        # The final answer occupies the turn where the next call was due.
+        name, _, _ = case.steps[len(row["trace"]) - 1]
+        return f"missing {name}"
+    if row["detail"] != "wrong report":
+        return row["detail"]
+    report = parse_json(row["trace"][-1]["content"])
+    expected = case.expected
+    if not isinstance(report, dict) or report.keys() != expected.keys():
+        return "wrong report shape"
+    return "wrong " + " + ".join(
+        key for key in expected if report[key] != expected[key]
+    )
+
+
 def summary(rows):
-    for lane, cap in sorted({(r["lane"], r["capability"]) for r in rows}):
-        group = [r for r in rows if (r["lane"], r["capability"]) == (lane, cap)]
+    cases = {case.id: case for case in CASES}
+    failures = Counter(
+        failure_reason(row, cases[row["task_id"]])
+        for row in rows
+        if row["status"] == "fail"
+    )
+    for reason, count in failures.most_common():
+        print(f"{count} failed: {reason}")
+    slices = defaultdict(list)
+    tasks = defaultdict(list)
+    for row in rows:
+        slices[row["lane"], row["capability"]].append(row)
+        tasks[row["task_id"]].append(row["status"])
+    for (lane, cap), group in sorted(slices.items()):
         counts = Counter(r["status"] for r in group)
         print(
             lane,
@@ -161,17 +244,25 @@ def summary(rows):
         )
     if any(r["status"] == "harness_error" for r in rows):
         return 2
-    for task in sorted({r["task_id"] for r in rows}):
-        outcomes = [r["status"] == "pass" for r in rows if r["task_id"] == task]
+    # The simulator grades a report only after the exact action sequence.
+    correct_reports = len(rows) - failures.total()
+    correct_actions = correct_reports + sum(
+        row["detail"] in ("invalid report", "wrong report") for row in rows
+    )
+    print(f"Correct action sequences: {correct_actions}/{len(rows)}")
+    if correct_actions:
         print(
-            task,
-            f"{sum(outcomes)}/{len(outcomes)}",
-            "consistent"
-            if all(outcomes)
-            else "unstable"
-            if any(outcomes)
-            else "missed",
+            f"Correct reports after those actions: {correct_reports}/{correct_actions}"
         )
+    for task, outcomes in sorted(tasks.items()):
+        passed = outcomes.count("pass")
+        if len(outcomes) == 1:
+            label = outcomes[0]
+        elif passed == len(outcomes):
+            label = "consistent"
+        else:
+            label = "unstable" if passed else "missed"
+        print(task, f"{passed}/{len(outcomes)}", label)
     return int(any(r["lane"] == "regression" and r["status"] == "fail" for r in rows))
 
 
@@ -192,7 +283,7 @@ def main():
         parser.error("smoke probes are training tasks")
     digest = local_model(args.model)
     runner = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    version = api("version")["version"]
+    version = required_text(api("version"), "version")
     suite = hashlib.sha256(
         Path(__file__).with_name("cases.py").read_bytes()
     ).hexdigest()
@@ -227,16 +318,20 @@ def main():
                 break
         if rows[-1]["status"] == "harness_error":
             break
-    if local_model(args.model) != digest:
+    # An interrupted run is already ungradable. Preserve its trace if Ollama went offline.
+    if rows[-1]["status"] != "harness_error" and local_model(args.model) != digest:
         raise ValueError("model changed during run, discard these results")
-    with path.open("x") as stream:
-        json.dump(rows, stream, indent=2)
+    receipt = json.dumps(rows)
+    with open(
+        path, "x", opener=lambda name, flags: os.open(name, flags, 0o600)
+    ) as stream:
+        stream.write(receipt)
     return summary(rows)
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, http.client.HTTPException, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         print(f"Kuro unavailable: {exc}", file=sys.stderr)
         sys.exit(2)

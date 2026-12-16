@@ -5,22 +5,15 @@ import json
 import sys
 
 from cases import CASES, TOOLS
-from kuro import simulate, unique
+from kuro import assistant_message, parse_json, simulate
 
 
 def exchange(messages):
     print(json.dumps({"messages": messages, "tools": TOOLS}), flush=True)
-    raw = sys.stdin.readline(65537)
-    if not raw.endswith("\n") or len(raw) > 65536:
+    raw = sys.stdin.buffer.readline(65537)
+    if not raw.endswith(b"\n") or len(raw) > 65536:
         raise ValueError("missing or oversized reply")
-    reply = json.loads(raw, object_pairs_hook=unique)
-    if (
-        not isinstance(reply, dict)
-        or reply.get("role") != "assistant"
-        or not isinstance(reply.get("content", ""), str)
-    ):
-        raise ValueError("expected an assistant message")
-    return reply
+    return assistant_message(parse_json(raw.decode("utf-8")))
 
 
 def main():
@@ -30,7 +23,7 @@ def main():
     case = next(c for c in CASES if c.id == task)
     try:
         status, reason = simulate(case, exchange, [])
-    except (ValueError, TypeError, IndexError, KeyError, AttributeError):
+    except (ValueError, TypeError, KeyError, RecursionError):
         status, reason = "harness_error", "invalid assistant envelope or closed input"
     print(json.dumps({"status": status, "detail": reason}), flush=True)
     return {"pass": 0, "fail": 1, "harness_error": 2}[status]
