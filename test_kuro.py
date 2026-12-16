@@ -42,6 +42,7 @@ class Contract(unittest.TestCase):
         for packet in (
             b"[" * 1100 + b"]" * 1100 + b"\n",
             lookup.replace(b"{", b'{"extra":"\xff",', 1) + b"\n" + report + b"\n",
+            lookup.replace(b'"name":', b'"index":NaN,"name":') + b"\n" + report + b"\n",
             lookup + b'\n{"role":"assistant","tool_calls":[null]}\n',
         ):
             with self.subTest(packet=packet):

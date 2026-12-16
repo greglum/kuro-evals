@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import statistics
 import sys
@@ -31,7 +32,7 @@ def api(path, payload=None):
         response = conn.getresponse()
         if response.status != 200:
             raise OSError(f"{path} returned HTTP {response.status}")
-        data = json.load(response, object_pairs_hook=unique)
+        data = parse_json(response.read())
         if not isinstance(data, dict):
             raise TypeError(f"expected an object from {path}")
         return data
@@ -75,6 +76,22 @@ def unique(pairs):
     return obj
 
 
+def finite_number(raw):
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError("non-finite JSON number")
+    return value
+
+
+def parse_json(raw):
+    return json.loads(
+        raw,
+        object_pairs_hook=unique,
+        parse_float=finite_number,
+        parse_constant=finite_number,
+    )
+
+
 def assistant_message(reply):
     if not isinstance(reply, dict) or reply.get("role") != "assistant":
         raise ValueError("expected an assistant message")
@@ -107,7 +124,7 @@ def simulate(case, ask, trace):
             if index != len(case.steps):
                 return "fail", "missing tool"
             try:
-                result = json.loads(content, object_pairs_hook=unique)
+                result = parse_json(content)
             except ValueError:
                 return "fail", "invalid report"
             if result != case.expected:
@@ -183,7 +200,7 @@ def trial(case, model, round_number):
 def failure_reason(row, case):
     if row["detail"] != "wrong report":
         return row["detail"]
-    report = json.loads(row["trace"][-1]["content"], object_pairs_hook=unique)
+    report = parse_json(row["trace"][-1]["content"])
     expected = case.expected
     if not isinstance(report, dict) or report.keys() != expected.keys():
         return "wrong report shape"

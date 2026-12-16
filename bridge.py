@@ -5,7 +5,7 @@ import json
 import sys
 
 from cases import CASES, TOOLS
-from kuro import assistant_message, simulate, unique
+from kuro import assistant_message, parse_json, simulate
 
 
 def exchange(messages):
@@ -13,7 +13,7 @@ def exchange(messages):
     raw = sys.stdin.buffer.readline(65537)
     if not raw.endswith(b"\n") or len(raw) > 65536:
         raise ValueError("missing or oversized reply")
-    return assistant_message(json.loads(raw.decode("utf-8"), object_pairs_hook=unique))
+    return assistant_message(parse_json(raw.decode("utf-8")))
 
 
 def main():

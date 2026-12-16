@@ -2,13 +2,12 @@
 
 import argparse
 import hashlib
-import json
 import math
 import sys
 from pathlib import Path
 
 from cases import CASES
-from kuro import required_text, simulate, summary, unique
+from kuro import parse_json, required_text, simulate, summary
 
 
 def replay(rows):
@@ -105,7 +104,7 @@ if __name__ == "__main__":
     parser.add_argument("receipt", type=Path)
     args = parser.parse_args()
     try:
-        sys.exit(replay(json.loads(args.receipt.read_text(), object_pairs_hook=unique)))
+        sys.exit(replay(parse_json(args.receipt.read_text())))
     except (
         OSError,
         KeyError,
