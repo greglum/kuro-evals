@@ -29,7 +29,7 @@ Each run prints its JSON path under `~/.local/state/kuro-evals`. Change it with 
 
 * **0** means every regression trial passed. Inspect capability misses separately.
 * **1** means a regression failed. A correct action with an invalid report still fails.
-* **2** means a configuration or harness problem. A trial error stops the run. Treat partial results as incomplete.
+* **2** means a configuration or harness problem. A trial error stops the run and saves the partial trace for diagnosis. Its model digest comes from the start of the run. Only complete runs verify the digest again before saving. Exclude partial runs from comparisons.
 
 The failure breakdown names mismatched fields, missing actions and invalid reports. Each failed trial counts once, even when multiple fields differ. A single round reports pass or fail. Across multiple rounds, consistent means every attempt passed, unstable means only some passed, and missed means none passed. Compare the same tasks and round counts. Read the failing trace before changing a prompt. Check whether the tool choice, evidence or output format caused the failure. Keep the grader fixed while comparing models.
 

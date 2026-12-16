@@ -63,6 +63,20 @@ class Contract(unittest.TestCase):
     def test_transport_failure_is_ungraded(self, _):
         self.assertEqual(trial(CASES[0], "fixture", 1)["status"], "harness_error")
 
+    @patch("builtins.print")
+    @patch("kuro.local_model", side_effect=["local", ConnectionRefusedError()])
+    @patch("kuro.api", side_effect=[{"version": "offline"}, TimeoutError()])
+    def test_service_loss_preserves_an_ungradable_receipt(self, _api, _model, _print):
+        with (
+            TemporaryDirectory() as out,
+            patch("sys.argv", ["kuro.py", "run", "--out", out]),
+        ):
+            self.assertEqual(main(), 2)
+            rows = json.loads(next(Path(out).glob("*.json")).read_text())
+        self.assertEqual([row["status"] for row in rows], ["harness_error"])
+        with self.assertRaises(ValueError):
+            replay(rows)
+
     @patch("kuro.api")
     def test_remote_alias_is_rejected(self, api):
         api.return_value = {

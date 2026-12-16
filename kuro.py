@@ -260,7 +260,8 @@ def main():
                 break
         if rows[-1]["status"] == "harness_error":
             break
-    if local_model(args.model) != digest:
+    # An interrupted run is already ungradable. Preserve its trace if Ollama went offline.
+    if rows[-1]["status"] != "harness_error" and local_model(args.model) != digest:
         raise ValueError("model changed during run, discard these results")
     with path.open("x") as stream:
         json.dump(rows, stream, indent=2)
