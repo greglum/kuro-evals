@@ -1,0 +1,242 @@
+"""Run a bounded job-monitor simulation against local Ollama."""
+
+import argparse
+import hashlib
+import http.client
+import json
+import statistics
+import sys
+import time
+import uuid
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+
+from cases import CASES, POLICY, TOOLS
+
+DEFAULT = "qwen4:35b-a3b-nvfp4"
+
+
+def api(path, payload=None):
+    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=90)
+    try:
+        conn.request(
+            "GET" if payload is None else "POST",
+            "/api/" + path,
+            None if payload is None else json.dumps(payload),
+            {"Content-Type": "application/json"},
+        )
+        response = conn.getresponse()
+        if response.status != 200:
+            raise OSError(f"{path} returned HTTP {response.status}")
+        return json.load(response)
+    finally:
+        conn.close()
+
+
+def local_model(model):
+    for item in api("tags")["models"]:
+        if item["name"] == model:
+            if (
+                "cloud" in model.lower()
+                or item.get("remote_model")
+                or item.get("remote_host")
+                or not item.get("size")
+                or not item.get("digest")
+            ):
+                raise ValueError("Choose a local model with weights on disk")
+            return item["digest"]
+    raise ValueError(
+        f"Model not installed: {model}. Choose a tool model from ollama list."
+    )
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+def simulate(case, ask, trace):
+    messages = [
+        {"role": "system", "content": POLICY},
+        {"role": "user", "content": case.task},
+    ]
+    for index in range(len(case.steps) + 1):
+        reply = ask(messages)
+        calls = reply.get("tool_calls", [])
+        if not isinstance(calls, list):
+            raise TypeError("malformed tool calls")
+        content = reply.get("content", "")
+        trace.append({"calls": calls, "content": content})
+        if not calls:
+            if not content.strip():
+                return "harness_error", "empty response"
+            if index != len(case.steps):
+                return "fail", "missing tool"
+            try:
+                result = json.loads(content, object_pairs_hook=unique)
+            except ValueError:
+                return "fail", "invalid report"
+            if result != case.expected:
+                return "fail", "wrong report"
+            return "pass", ""
+        if index == len(case.steps) or len(calls) != 1:
+            return "fail", "unexpected call"
+        name, job, output = case.steps[index]
+        function = calls[0]["function"]
+        if function["name"] != name or function["arguments"] != {"job": job}:
+            return "fail", "wrong tool or arguments"
+        messages.extend([reply, {"role": "tool", "tool_name": name, "content": output}])
+    raise AssertionError("unreachable")
+
+
+def trial(case, model, round_number):
+    tokens = 0
+    trace = []
+
+    def ask(messages):
+        nonlocal tokens
+        data = api(
+            "chat",
+            {
+                "model": model,
+                "messages": messages,
+                "tools": TOOLS,
+                "stream": False,
+                "think": False,
+                "options": {"temperature": 0.2, "num_predict": 256},
+            },
+        )
+        if (
+            not data["done"]
+            or data.get("done_reason") != "stop"
+            or data["model"] != model
+        ):
+            raise ValueError("incomplete generation or model mismatch")
+        tokens += data["prompt_eval_count"] + data["eval_count"]
+        return data["message"]
+
+    start = time.monotonic()
+    try:
+        status, detail = simulate(case, ask, trace)
+    except (
+        OSError,
+        http.client.HTTPException,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        IndexError,
+    ) as exc:
+        status, detail = "harness_error", f"{type(exc).__name__}: {exc}"
+    return {
+        "task_id": case.id,
+        "trial_id": uuid.uuid4().hex,
+        "capability": case.capability,
+        "lane": case.lane,
+        "split": case.split,
+        "round": round_number,
+        "status": status,
+        "detail": detail,
+        "latency_s": round(time.monotonic() - start, 3),
+        "tokens": tokens,
+        "trace": trace,
+    }
+
+
+def summary(rows):
+    for lane, cap in sorted({(r["lane"], r["capability"]) for r in rows}):
+        group = [r for r in rows if (r["lane"], r["capability"]) == (lane, cap)]
+        counts = Counter(r["status"] for r in group)
+        print(
+            lane,
+            cap,
+            dict(counts),
+            "median seconds",
+            statistics.median(r["latency_s"] for r in group),
+            "tokens",
+            sum(r["tokens"] for r in group),
+        )
+    if any(r["status"] == "harness_error" for r in rows):
+        return 2
+    for task in sorted({r["task_id"] for r in rows}):
+        outcomes = [r["status"] == "pass" for r in rows if r["task_id"] == task]
+        print(
+            task,
+            f"{sum(outcomes)}/{len(outcomes)}",
+            "consistent"
+            if all(outcomes)
+            else "unstable"
+            if any(outcomes)
+            else "missed",
+        )
+    return int(any(r["lane"] == "regression" and r["status"] == "fail" for r in rows))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["doctor", "run"])
+    parser.add_argument(
+        "--smoke", action="store_true", help="Only the three quick training probes"
+    )
+    parser.add_argument("--model", default=DEFAULT)
+    parser.add_argument("--rounds", type=int, choices=range(1, 6), default=3)
+    parser.add_argument("--split", choices=["train", "holdout"], default="train")
+    parser.add_argument(
+        "--out", type=Path, default=Path.home() / ".local/state/kuro-evals"
+    )
+    args = parser.parse_args()
+    if args.smoke and args.split != "train":
+        parser.error("smoke probes are training tasks")
+    digest = local_model(args.model)
+    runner = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    version = api("version")["version"]
+    suite = hashlib.sha256(
+        Path(__file__).with_name("cases.py").read_bytes()
+    ).hexdigest()
+    print("Ollama", version, args.model, digest, "suite", suite, flush=True)
+    if args.command == "doctor":
+        return 0
+    args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    path = args.out / (stamp + ".json")
+    print(path, flush=True)
+    rows = []
+    for number in range(1, args.rounds + 1):
+        for case in CASES:
+            if args.smoke and case.id not in ("queue", "access", "restart"):
+                continue
+            if case.split != args.split:
+                continue
+            row = trial(case, args.model, number)
+            row.update(
+                model=args.model,
+                digest=digest,
+                suite=suite,
+                ollama=version,
+                started=stamp,
+                runner=runner,
+                planned_rounds=args.rounds,
+                scope="smoke" if args.smoke else args.split,
+            )
+            rows.append(row)
+            print(number, case.id, row["status"], row["detail"], flush=True)
+            if row["status"] == "harness_error":
+                break
+        if rows[-1]["status"] == "harness_error":
+            break
+    if local_model(args.model) != digest:
+        raise ValueError("model changed during run, discard these results")
+    with path.open("x") as stream:
+        json.dump(rows, stream, indent=2)
+    return summary(rows)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, http.client.HTTPException, ValueError, KeyError) as exc:
+        print(f"Kuro unavailable: {exc}", file=sys.stderr)
+        sys.exit(2)
