@@ -39,7 +39,15 @@ The 14 training and six held-out tasks are public synthetic fixtures. Use the la
 
 ## Running overnight
 
-On macOS with the default model installed, run `python3 nightly.py install` once as your login user. This copies the current runner, fixtures and scheduler to the state directory and registers a user LaunchAgent for **04:20 local time daily**. It skips battery power. Keep the login session and local model service available. It does not wake the Mac. Inspect the log and run it immediately with
+On macOS with the default model installed, run `python3 nightly.py install` once as your login user. This copies the current runner, fixtures and scheduler to the state directory and requests a daily **04:20** run from launchd. It skips battery power. Keep the login session and local model service available. It does not wake the Mac.
+
+The actual launch can fall at a different hour in your current time zone. To check a recent launch and the next scheduled time, look for the running and rescheduling entries in the system log. Increase the window if the last run was more than three hours ago.
+
+```sh
+/usr/bin/log show --last 3h --style compact --predicate 'process == "UserEventAgent" AND eventMessage CONTAINS "local.kuro-evals.smoke"'
+```
+
+Receipt filenames use UTC. To start a manual run and follow its output, use
 
 ```sh
 launchctl kickstart "gui/$(id -u)/local.kuro-evals.smoke"
