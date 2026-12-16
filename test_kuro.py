@@ -70,7 +70,7 @@ class Contract(unittest.TestCase):
                 simulate(case, lambda _, stream=replies: next(stream), [])[0], want
             )
 
-    @patch("kuro.http.client.HTTPConnection")
+    @patch("http.client.HTTPConnection")
     def test_conflicting_tool_names_cannot_be_graded_as_a_lookup(self, connection):
         response = connection.return_value.getresponse.return_value
         response.status = 200

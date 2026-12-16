@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import http.client
 import json
 import statistics
 import sys
@@ -18,6 +17,8 @@ DEFAULT = "qwen4:35b-a3b-nvfp4"
 
 
 def api(path, payload=None):
+    import http.client
+
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=90)
     try:
         conn.request(
@@ -30,6 +31,8 @@ def api(path, payload=None):
         if response.status != 200:
             raise OSError(f"{path} returned HTTP {response.status}")
         return json.load(response, object_pairs_hook=unique)
+    except http.client.HTTPException as exc:
+        raise OSError(str(exc)) from exc
     finally:
         conn.close()
 
@@ -140,7 +143,6 @@ def trial(case, model, round_number):
         status, detail = simulate(case, ask, trace)
     except (
         OSError,
-        http.client.HTTPException,
         ValueError,
         KeyError,
         TypeError,
@@ -277,6 +279,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, http.client.HTTPException, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError) as exc:
         print(f"Kuro unavailable: {exc}", file=sys.stderr)
         sys.exit(2)
