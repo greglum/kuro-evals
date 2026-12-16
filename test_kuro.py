@@ -173,3 +173,12 @@ class Contract(unittest.TestCase):
                 replay([*rows[:-1], rows[-1] | change])
         with self.assertRaises(ValueError):
             replay(rows[:-1])
+
+        # A plausible answer without a lookup cannot earn report credit.
+        rows[0]["trace"] = rows[0]["trace"][-1:]
+        rows[0].update(status="fail", detail="missing tool")
+        rows[1]["trace"][-1]["content"] = "not JSON"
+        rows[1].update(status="fail", detail="invalid report")
+        self.assertEqual(replay(rows), 1)
+        _print.assert_any_call("Correct action sequences: 2/3")
+        _print.assert_any_call("Correct reports after those actions: 1/2")

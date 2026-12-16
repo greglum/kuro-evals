@@ -31,6 +31,8 @@ Each run prints its JSON path under `~/.local/state/kuro-evals`. Change it with 
 * **1** means a regression failed. A correct action with an invalid report still fails.
 * **2** means a configuration or harness problem. A trial error stops the run and saves the partial trace for diagnosis. Its model digest comes from the start of the run. Only complete runs verify the digest again before saving. Exclude partial runs from comparisons.
 
+A complete run shows how often the whole action sequence matched, including cases that require no calls. Kuro grades reports only for those trials. Scores of 4/5 for actions and 3/4 for reports mean three trials passed overall. If no sequence matched, Kuro omits the report score.
+
 The failure breakdown names mismatched fields, missing actions and invalid reports. Each failed trial counts once, even when multiple fields differ. A single round reports pass or fail. Across multiple rounds, consistent means every attempt passed, unstable means only some passed, and missed means none passed. Compare the same tasks and round counts. Read the failing trace before changing a prompt. Check whether the tool choice, evidence or output format caused the failure. Keep the grader fixed while comparing models.
 
 The 14 training and six held-out tasks are public synthetic fixtures. Use the latter only after deciding what to change. Their answers are visible in the repository, so they cannot serve as secret validation data. A score covers the job protocol, including structured communication. It says little about writing style, code quality or a whole coding agent.

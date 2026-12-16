@@ -219,6 +219,16 @@ def summary(rows):
         )
     if any(r["status"] == "harness_error" for r in rows):
         return 2
+    # The simulator grades a report only after the exact action sequence.
+    correct_reports = len(rows) - failures.total()
+    correct_actions = correct_reports + sum(
+        row["detail"] in ("invalid report", "wrong report") for row in rows
+    )
+    print(f"Correct action sequences: {correct_actions}/{len(rows)}")
+    if correct_actions:
+        print(
+            f"Correct reports after those actions: {correct_reports}/{correct_actions}"
+        )
     for task, outcomes in sorted(tasks.items()):
         passed = outcomes.count("pass")
         if len(outcomes) == 1:
