@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -37,6 +38,9 @@ def replay(rows):
         )
     }
     remaining = {(task, n) for task in cases for n in range(1, rounds + 1)}
+    for field in ("runner", "started", "model", "digest", "ollama"):
+        if not isinstance(first[field], str) or not first[field].strip():
+            raise ValueError(f"missing {field}")
     seen = set()
     for row in rows:
         for field in (
@@ -51,6 +55,19 @@ def replay(rows):
         ):
             if row[field] != first[field]:
                 raise ValueError("mixed runs")
+        if type(row["round"]) is not int or type(row["planned_rounds"]) is not int:
+            raise ValueError("round numbers must be integers")
+        if not isinstance(row["trial_id"], str) or not row["trial_id"].strip():
+            raise ValueError("missing trial ID")
+        if type(row["tokens"]) is not int or row["tokens"] < 0:
+            raise ValueError("invalid token count")
+        latency = row["latency_s"]
+        if (
+            type(latency) not in (int, float)
+            or not math.isfinite(latency)
+            or latency < 0
+        ):
+            raise ValueError("invalid latency")
         key = (row["task_id"], row["round"])
         if key not in remaining or row["trial_id"] in seen:
             raise ValueError("duplicate or unexpected trial")
@@ -65,14 +82,20 @@ def replay(rows):
             raise ValueError("case metadata changed")
         if row["status"] not in ("pass", "fail"):
             raise ValueError("ungraded trial")
+        if not isinstance(row["trace"], list):
+            raise TypeError("expected a list of turns")
         turns = iter(row["trace"])
 
         def read_turn(_, stream=turns):
             turn = next(stream)
             return {"content": turn["content"], "tool_calls": turn["calls"]}
 
-        status, detail = simulate(case, read_turn, [])
-        if list(turns) or (status, detail) != (row["status"], row["detail"]):
+        consumed = []
+        status, detail = simulate(case, read_turn, consumed)
+        if len(row["trace"]) != len(consumed) or (status, detail) != (
+            row["status"],
+            row["detail"],
+        ):
             raise ValueError(f"trace disagrees with result for {case.id}")
     if remaining:
         raise ValueError("missing trials")
@@ -93,6 +116,7 @@ if __name__ == "__main__":
         IndexError,
         AttributeError,
         StopIteration,
+        OverflowError,
     ) as exc:
         print(f"Cannot verify run: {type(exc).__name__} {exc}", file=sys.stderr)
         sys.exit(2)

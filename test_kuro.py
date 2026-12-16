@@ -1,9 +1,12 @@
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from cases import CASES
-from kuro import local_model, simulate, trial
+from kuro import local_model, main, simulate, trial
+from replay import replay
 
 
 def call(name, job):
@@ -59,3 +62,52 @@ class Contract(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             local_model("alias")
+
+    @patch("builtins.print")
+    @patch("kuro.local_model", return_value="local")
+    @patch("kuro.api")
+    def test_replay_rejects_incomplete_or_misleading_success(self, api, _model, _print):
+        def answer(status, reason, receipt):
+            return {
+                "content": json.dumps(
+                    {"status": status, "reason": reason, "receipt": receipt}
+                )
+            }
+
+        messages = [
+            call("lookup", "J6"),
+            answer("pending", "waiting", "C3"),
+            call("lookup", "J7"),
+            answer("blocked", "denied", "-"),
+            call("lookup", "K4"),
+            call("restart", "K4"),
+            answer("pending", "accepted", "H9"),
+        ]
+        api.side_effect = [{"version": "offline"}] + [
+            {
+                "message": m,
+                "model": "fixture",
+                "done": True,
+                "done_reason": "stop",
+                "prompt_eval_count": 1,
+                "eval_count": 1,
+            }
+            for m in messages
+        ]
+        argv = ["kuro.py", "run", "--smoke", "--model", "fixture", "--rounds", "1"]
+        with TemporaryDirectory() as out, patch("sys.argv", [*argv, "--out", out]):
+            self.assertEqual(main(), 0)
+            rows = json.loads(next(Path(out).glob("*.json")).read_text())
+        self.assertEqual(replay(rows), 0)
+        for change in (
+            {"round": True},
+            {"trial_id": None},
+            {"tokens": -1},
+            {"latency_s": float("nan")},
+            {"trace": rows[-1]["trace"][:1] + rows[-1]["trace"][-1:]},
+            {"trial_id": rows[0]["trial_id"]},
+        ):
+            with self.subTest(fields=list(change)), self.assertRaises(ValueError):
+                replay([*rows[:-1], rows[-1] | change])
+        with self.assertRaises(ValueError):
+            replay(rows[:-1])
