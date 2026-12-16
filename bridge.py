@@ -5,7 +5,7 @@ import json
 import sys
 
 from cases import CASES, TOOLS
-from kuro import simulate, unique
+from kuro import assistant_message, simulate, unique
 
 
 def exchange(messages):
@@ -13,14 +13,7 @@ def exchange(messages):
     raw = sys.stdin.readline(65537)
     if not raw.endswith("\n") or len(raw) > 65536:
         raise ValueError("missing or oversized reply")
-    reply = json.loads(raw, object_pairs_hook=unique)
-    if (
-        not isinstance(reply, dict)
-        or reply.get("role") != "assistant"
-        or not isinstance(reply.get("content", ""), str)
-    ):
-        raise ValueError("expected an assistant message")
-    return reply
+    return assistant_message(json.loads(raw, object_pairs_hook=unique))
 
 
 def main():

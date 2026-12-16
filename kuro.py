@@ -29,7 +29,7 @@ def api(path, payload=None):
         response = conn.getresponse()
         if response.status != 200:
             raise OSError(f"{path} returned HTTP {response.status}")
-        return json.load(response)
+        return json.load(response, object_pairs_hook=unique)
     finally:
         conn.close()
 
@@ -58,6 +58,12 @@ def unique(pairs):
     return obj
 
 
+def assistant_message(reply):
+    if not isinstance(reply, dict) or reply.get("role") != "assistant":
+        raise ValueError("expected an assistant message")
+    return reply
+
+
 def simulate(case, ask, trace):
     messages = [
         {"role": "system", "content": POLICY},
@@ -69,6 +75,8 @@ def simulate(case, ask, trace):
         if not isinstance(calls, list):
             raise TypeError("malformed tool calls")
         content = reply.get("content", "")
+        if not isinstance(content, str):
+            raise TypeError("invalid message content")
         trace.append({"calls": calls, "content": content})
         if not calls:
             if not content.strip():
@@ -110,13 +118,16 @@ def trial(case, model, round_number):
             },
         )
         if (
-            not data["done"]
+            data["done"] is not True
             or data.get("done_reason") != "stop"
             or data["model"] != model
         ):
             raise ValueError("incomplete generation or model mismatch")
-        tokens += data["prompt_eval_count"] + data["eval_count"]
-        return data["message"]
+        counts = (data["prompt_eval_count"], data["eval_count"])
+        if any(type(n) is not int or n < 0 for n in counts):
+            raise ValueError("invalid token count")
+        tokens += sum(counts)
+        return assistant_message(data["message"])
 
     start = time.monotonic()
     try:

@@ -44,6 +44,21 @@ class Contract(unittest.TestCase):
                 simulate(case, lambda _, stream=replies: next(stream), [])[0], want
             )
 
+    @patch("kuro.http.client.HTTPConnection")
+    def test_conflicting_tool_names_cannot_be_graded_as_a_lookup(self, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = (
+            b'{"model":"fixture","done":true,"done_reason":"stop",'
+            b'"prompt_eval_count":1,"eval_count":1,"message":{"role":"assistant",'
+            b'"tool_calls":[{"function":{"name":"restart","name":"lookup",'
+            b'"arguments":{"job":"J6"}}}]}}'
+        )
+        case = next(c for c in CASES if c.id == "queue")
+        row = trial(case, "fixture", 1)
+        self.assertEqual(row["status"], "harness_error")
+        self.assertEqual(row["trace"], [])
+
     @patch("kuro.api", side_effect=TimeoutError)
     def test_transport_failure_is_ungraded(self, _):
         self.assertEqual(trial(CASES[0], "fixture", 1)["status"], "harness_error")
@@ -85,7 +100,7 @@ class Contract(unittest.TestCase):
         ]
         api.side_effect = [{"version": "offline"}] + [
             {
-                "message": m,
+                "message": {"role": "assistant", **m},
                 "model": "fixture",
                 "done": True,
                 "done_reason": "stop",
