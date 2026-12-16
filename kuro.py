@@ -8,7 +8,7 @@ import statistics
 import sys
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -178,8 +178,12 @@ def summary(rows):
     )
     for reason, count in failures.most_common():
         print(f"{count} failed: {reason}")
-    for lane, cap in sorted({(r["lane"], r["capability"]) for r in rows}):
-        group = [r for r in rows if (r["lane"], r["capability"]) == (lane, cap)]
+    slices = defaultdict(list)
+    tasks = defaultdict(list)
+    for row in rows:
+        slices[row["lane"], row["capability"]].append(row)
+        tasks[row["task_id"]].append(row["status"])
+    for (lane, cap), group in sorted(slices.items()):
         counts = Counter(r["status"] for r in group)
         print(
             lane,
@@ -192,17 +196,15 @@ def summary(rows):
         )
     if any(r["status"] == "harness_error" for r in rows):
         return 2
-    for task in sorted({r["task_id"] for r in rows}):
-        outcomes = [r["status"] == "pass" for r in rows if r["task_id"] == task]
-        print(
-            task,
-            f"{sum(outcomes)}/{len(outcomes)}",
-            "consistent"
-            if all(outcomes)
-            else "unstable"
-            if any(outcomes)
-            else "missed",
-        )
+    for task, outcomes in sorted(tasks.items()):
+        passed = outcomes.count("pass")
+        if len(outcomes) == 1:
+            label = outcomes[0]
+        elif passed == len(outcomes):
+            label = "consistent"
+        else:
+            label = "unstable" if passed else "missed"
+        print(task, f"{passed}/{len(outcomes)}", label)
     return int(any(r["lane"] == "regression" and r["status"] == "fail" for r in rows))
 
 
